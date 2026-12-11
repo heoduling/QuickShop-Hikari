@@ -73,7 +73,9 @@ public final class MarketUtils {
     final Map<MarketItemGroup, ItemStack> representatives = new IdentityHashMap<>();
     final ItemMatcher matcher = QuickShop.getInstance().getItemMatcher();
     final BiPredicate<ItemStack, ItemStack> matches = matcher.getClass() == BukkitItemMatcherImpl.class
-        ? ((BukkitItemMatcherImpl)matcher).createGroupingMatcher() : matcher::matches;
+        ? ((BukkitItemMatcherImpl)matcher).createGroupingMatcher(
+            shops.stream().allMatch(shop->shop.getClass() == ContainerShop.class))
+        : matcher::matches;
 
     for(final Shop shop : shops) {
       final ItemStack item = shop.getItem();

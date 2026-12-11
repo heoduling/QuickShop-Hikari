@@ -5,6 +5,7 @@ import com.ghostchu.quickshop.api.event.general.ShopItemMatchEvent;
 import com.ghostchu.quickshop.platform.Platform;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.Server;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.PluginManager;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,36 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BukkitGroupingMatcherTest {
+  @Test void verifiedCoreSkipsReverseOnlyForOwnedNonemptyNativeSnapshots() {
+    try(var f = new Fixture()) {
+      when(f.server.getVersion()).thenReturn("26.2-DEV-3893397 (MC: 26.2)");
+      var matcher = new BukkitItemMatcherImpl(f.plugin);
+      var original = f.item("original", 7);
+      var tester = f.item("tester", 9);
+      // A true reverse result makes accidental execution of that step observable.
+      f.acceptReverse = true;
+      assertFalse(matcher.createGroupingMatcher(true).test(original, tester));
+      verify(f.manager).callEvent(any(ShopItemMatchEvent.class));
+      verify(f.platform).getItemShopId(any());
+      assertTrue(matcher.createGroupingMatcher().test(original, tester));
+      assertTrue(matcher.matches(original, tester));
+      tester.setAmount(0);
+      assertTrue(matcher.createGroupingMatcher(true).test(original, tester));
+      tester.setAmount(9);
+      when(tester.getType()).thenReturn(Material.AIR);
+      assertTrue(matcher.createGroupingMatcher(true).test(original, tester));
+    }
+  }
+
+  @Test void unknownCoreRetainsReverseGroupingCheck() {
+    try(var f = new Fixture()) {
+      when(f.server.getVersion()).thenReturn("26.2-DEV-other (MC: 26.2)");
+      var matcher = new BukkitItemMatcherImpl(f.plugin);
+      f.acceptReverse = true;
+      assertTrue(matcher.createGroupingMatcher(true).test(f.item("original", 7), f.item("tester", 9)));
+    }
+  }
+
   @Test void missingIdsAreReadOnceWhileEveryComparisonGetsFreshEventCopies() {
     try(var f = new Fixture()) {
       ItemStack a = f.item("a", 7);
@@ -120,6 +151,7 @@ class BukkitGroupingMatcherTest {
     final QuickShop plugin = mock(QuickShop.class);
     final Platform platform = mock(Platform.class);
     final PluginManager manager = mock(PluginManager.class);
+    final Server server = mock(Server.class);
     final MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class);
     final BukkitItemMatcherImpl matcher = new BukkitItemMatcherImpl(plugin);
     final Map<ItemStack, String> keys = new IdentityHashMap<>();
@@ -128,10 +160,12 @@ class BukkitGroupingMatcherTest {
     final List<ItemStack> idCopies = new ArrayList<>();
     boolean acceptEvents;
     boolean mutateEvents;
+    boolean acceptReverse;
 
     Fixture() {
       when(plugin.platform()).thenReturn(platform);
       bukkit.when(Bukkit::getPluginManager).thenReturn(manager);
+      bukkit.when(Bukkit::getServer).thenReturn(server);
       when(platform.getItemShopId(any())).thenAnswer(call->{
         ItemStack item = call.getArgument(0);
         assertEquals(1, item.getAmount());
@@ -157,8 +191,10 @@ class BukkitGroupingMatcherTest {
       keys.put(item, key);
       when(item.getType()).thenReturn(Material.STONE);
       when(item.getAmount()).thenAnswer(call->amount.get());
+      when(item.isEmpty()).thenAnswer(call->amount.get() <= 0 || item.getType() == Material.AIR);
       doAnswer(call->{ amount.set(call.getArgument(0)); return null; }).when(item).setAmount(anyInt());
-      when(item.isSimilar(any())).thenAnswer(call->key.equals(keys.get(call.getArgument(0))));
+      when(item.isSimilar(any())).thenAnswer(call->(acceptReverse && amount.get() == 1)
+          || key.equals(keys.get(call.getArgument(0))));
       when(item.clone()).thenAnswer(call->item(key, amount.get()));
       return item;
     }

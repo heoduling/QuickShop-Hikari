@@ -20,11 +20,26 @@ import java.util.function.BiPredicate;
  */
 public class BukkitItemMatcherImpl implements ItemMatcher {
 
+  private static final String VERIFIED_CORE_VERSION = "26.2-DEV-3893397 (MC: 26.2)";
   private final QuickShop plugin;
+  private final boolean verifiedCore;
+  private final Class<?> craftItemClass;
 
   public BukkitItemMatcherImpl(final QuickShop plugin) {
 
     this.plugin = plugin;
+    final var server = Bukkit.getServer();
+    this.verifiedCore = server != null && VERIFIED_CORE_VERSION.equals(server.getVersion());
+    this.craftItemClass = verifiedCore? findCraftItemClass(server.getClass().getClassLoader()) : null;
+  }
+
+  private static @Nullable Class<?> findCraftItemClass(final ClassLoader serverLoader) {
+
+    try {
+      return Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack", false, serverLoader);
+    } catch(final ClassNotFoundException | LinkageError ignored) {
+      return null;
+    }
   }
 
   /**
@@ -109,6 +124,15 @@ public class BukkitItemMatcherImpl implements ItemMatcher {
    */
   public BiPredicate<ItemStack, ItemStack> createGroupingMatcher() {
 
+    return createGroupingMatcher(false);
+  }
+
+  /**
+   * Enable the verified native comparison only when the grouping owns its item snapshots.
+   */
+  public BiPredicate<ItemStack, ItemStack> createGroupingMatcher(final boolean ownsSnapshots) {
+
+    final boolean skipRedundantComparison = verifiedCore && ownsSnapshots;
     final Map<ItemStack, PreparedItem> preparedItems = new IdentityHashMap<>();
     return (original, tester)->{
       if(original == null || tester == null) {
@@ -132,8 +156,18 @@ public class BukkitItemMatcherImpl implements ItemMatcher {
       if(originalShopId != null && originalShopId.equals(preparedTester.shopId())) {
         return true;
       }
+      // On the verified core, native nonempty stacks compare only type and components.
+      if(skipRedundantComparison && isNativeNonempty(original) && isNativeNonempty(tester)) {
+        return false;
+      }
       return normalizedTester.isSimilar(normalizedOriginal);
     };
+  }
+
+  private boolean isNativeNonempty(final ItemStack item) {
+
+    final Class<?> itemClass = item.getClass();
+    return (itemClass == ItemStack.class || itemClass == craftItemClass) && !item.isEmpty();
   }
 
   private final class PreparedItem {
