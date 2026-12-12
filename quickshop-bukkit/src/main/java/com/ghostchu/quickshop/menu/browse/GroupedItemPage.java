@@ -113,7 +113,7 @@ public class GroupedItemPage {
     final BrowseFilterMode filterMode = (BrowseFilterMode)viewer.dataOrDefault(BROWSE_FILTER, BrowseFilterMode.ALL);
     final String searchQuery = (String)viewer.dataOrDefault(BROWSE_SEARCH, "");
     final boolean stockOnly = (Boolean)viewer.dataOrDefault(BROWSE_STOCK_ONLY, false);
-    final int page = (Integer)viewer.dataOrDefault(SHOPS_PAGE, 1);
+    final int requestedPage = (Integer)viewer.dataOrDefault(SHOPS_PAGE, 1);
 
     @SuppressWarnings("unchecked")
     final List<Shop> allShops = (ArrayList<Shop>)shopsData.get();
@@ -121,13 +121,8 @@ public class GroupedItemPage {
     // Process shops into groups with current filters/sort/search
     final List<MarketItemGroup> groups = MarketUtils.processGroups(allShops, filterMode, sortMode, searchQuery, stockOnly);
 
-    // Calculate pagination (same pattern as MainPage)
-    final int offset = 9;
-    final int items = (menuRows - 2) * offset;
-    final int start = ((page - 1) * offset);
-    final int maxPages = (groups.size() / items) + (((groups.size() % items) > 0)? 1 : 0);
-    final int prev = (page <= 1)? maxPages : page - 1;
-    final int next = (page >= maxPages)? 1 : page + 1;
+    final BrowsePagination page = BrowsePagination.of(groups.size(), requestedPage, menuRows, listStartSlot);
+    if(requestedPage != page.number()) viewer.addData(SHOPS_PAGE, page.number());
 
     // Set up border rows
     final String borderMaterial = (borderConfig != null)? borderConfig.getMaterial() : "GRAY_STAINED_GLASS_PANE";
@@ -241,34 +236,29 @@ public class GroupedItemPage {
     final String pageInfoMaterial = (pageInfoConfig != null)? pageInfoConfig.getMaterial() : "BOOK";
     final int pageInfoSlot = (pageInfoConfig != null)? pageInfoConfig.getSlot() : 49;
 
-    if(maxPages > 1) {
+    if(page.pages() > 1) {
       menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(prevMaterial, 1)
                                                .customName(getConfigDisplay(id, prevPageConfig, "<white><< Previous Page</white>")))
                                .withSlot(prevSlot)
-                               .withActions(new DataAction(SHOPS_PAGE, prev), new SwitchPageAction(menuName, 1))
+                               .withActions(new DataAction(SHOPS_PAGE, page.previous()), new SwitchPageAction(menuName, 1))
                                .build());
 
       menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(nextMaterial, 1)
                                                .customName(getConfigDisplay(id, nextPageConfig, "<white>Next Page >></white>")))
                                .withSlot(nextSlot)
-                               .withActions(new DataAction(SHOPS_PAGE, next), new SwitchPageAction(menuName, 1))
+                               .withActions(new DataAction(SHOPS_PAGE, page.next()), new SwitchPageAction(menuName, 1))
                                .build());
     }
 
     // Page info
     menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(pageInfoMaterial, 1)
-                                             .customName(getConfigDisplay(id, pageInfoConfig, "<yellow>Page {0}/{1}</yellow>", page, Math.max(1, maxPages))))
+                                             .customName(getConfigDisplay(id, pageInfoConfig, "<yellow>Page {0}/{1}</yellow>", page.number(), page.pages())))
                              .withSlot(pageInfoSlot)
                              .build());
 
     // === Item Grid ===
-    int i = 0;
-    for(final MarketItemGroup group : groups) {
-      if(i < start) {
-        i++;
-        continue;
-      }
-      if(i >= (start + items)) break;
+    for(int i = page.start(); i < page.end(); i++) {
+      final MarketItemGroup group = groups.get(i);
 
       // Build item lore with market statistics
       final List<Component> lore = buildGroupLore(id, player.getWorld().getName(), group);
@@ -288,7 +278,7 @@ public class GroupedItemPage {
               .toList();
 
       menuPage.addIcon(new IconBuilder(stack)
-                               .withSlot(listStartSlot + (i - start))
+                               .withSlot(page.firstSlot() + (i - page.start()))
                                .withActions(
                                        new RunnableAction((click)->{
                                          final Optional<MenuViewer> v = click.player().viewer();
@@ -300,8 +290,6 @@ public class GroupedItemPage {
                                        new SwitchPageAction(menuName, 2)
                                            )
                                .build());
-
-      i++;
     }
   }
 

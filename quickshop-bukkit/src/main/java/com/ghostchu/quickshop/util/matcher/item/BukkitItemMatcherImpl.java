@@ -132,7 +132,7 @@ public class BukkitItemMatcherImpl implements ItemMatcher {
    */
   public BiPredicate<ItemStack, ItemStack> createGroupingMatcher(final boolean ownsSnapshots) {
 
-    final boolean skipRedundantComparison = verifiedCore && ownsSnapshots;
+    final boolean nativeSnapshots = verifiedCore && ownsSnapshots;
     final Map<ItemStack, PreparedItem> preparedItems = new IdentityHashMap<>();
     return (original, tester)->{
       if(original == null || tester == null) {
@@ -142,7 +142,10 @@ public class BukkitItemMatcherImpl implements ItemMatcher {
         return true;
       }
 
-      final ShopItemMatchEvent event = new ShopItemMatchEvent(original.clone(), tester.clone());
+      final boolean nativePair = nativeSnapshots && isNativeNonempty(original) && isNativeNonempty(tester);
+      final ShopItemMatchEvent event = nativePair
+          ? ShopItemMatchEvent.fromSnapshots(original, tester)
+          : new ShopItemMatchEvent(original.clone(), tester.clone());
       event.callEvent();
       if(event.matches()) {
         return true;
@@ -157,7 +160,7 @@ public class BukkitItemMatcherImpl implements ItemMatcher {
         return true;
       }
       // On the verified core, native nonempty stacks compare only type and components.
-      if(skipRedundantComparison && isNativeNonempty(original) && isNativeNonempty(tester)) {
+      if(nativePair) {
         return false;
       }
       return normalizedTester.isSimilar(normalizedOriginal);

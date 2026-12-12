@@ -23,6 +23,67 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BukkitGroupingMatcherTest {
+  @Test void verifiedGroupingClonesOnlyTheRequestedSideOncePerEvent() {
+    try(var f = new Fixture()) {
+      when(f.server.getVersion()).thenReturn("26.2-DEV-3893397 (MC: 26.2)");
+      var matcher = new BukkitItemMatcherImpl(f.plugin).createGroupingMatcher(true);
+      var a = f.item("a", 7);
+      var b = f.item("b", 9);
+      var events = new ArrayList<ShopItemMatchEvent>();
+      doAnswer(call->{
+        ShopItemMatchEvent event = call.getArgument(0);
+        assertEquals(ShopItemMatchEvent.class, event.getClass());
+        events.add(event);
+        event.matches(true);
+        return null;
+      }).when(f.manager).callEvent(any(ShopItemMatchEvent.class));
+
+      assertTrue(matcher.test(a, b));
+      assertTrue(matcher.test(a, b));
+      verify(a, never()).clone();
+      verify(b, never()).clone();
+      var first = events.getFirst();
+      var copy = first.comparison();
+      assertSame(copy, first.comparison());
+      copy.setAmount(25);
+      assertEquals(25, first.comparison().getAmount());
+      verify(b).clone();
+      verify(a, never()).clone();
+      assertEquals(9, b.getAmount());
+      assertEquals(9, events.getLast().comparison().getAmount());
+      assertNotSame(a, first.original());
+      assertSame(first.original(), first.original());
+      verify(a).clone();
+      verify(b, times(2)).clone();
+      verifyNoInteractions(f.platform);
+    }
+  }
+
+  @Test void publicConstructorAndEagerFallbackKeepOriginalSemantics() {
+    try(var f = new Fixture()) {
+      var a = f.item("a", 7);
+      var b = f.item("b", 9);
+      var event = new ShopItemMatchEvent(a, null);
+      assertSame(a, event.original());
+      assertNull(event.comparison());
+      doAnswer(call->{
+        ShopItemMatchEvent accepted = call.getArgument(0);
+        accepted.matches(true);
+        return null;
+      }).when(f.manager).callEvent(any(ShopItemMatchEvent.class));
+      when(f.server.getVersion()).thenReturn("other");
+      assertTrue(new BukkitItemMatcherImpl(f.plugin).createGroupingMatcher(true).test(a, b));
+      when(f.server.getVersion()).thenReturn("26.2-DEV-3893397 (MC: 26.2)");
+      var matcher = new BukkitItemMatcherImpl(f.plugin);
+      assertTrue(matcher.matches(a, b));
+      assertTrue(matcher.createGroupingMatcher(false).test(a, b));
+      b.setAmount(0);
+      assertTrue(matcher.createGroupingMatcher(true).test(a, b));
+      verify(a, times(4)).clone();
+      verify(b, times(4)).clone();
+    }
+  }
+
   @Test void verifiedCoreSkipsReverseOnlyForOwnedNonemptyNativeSnapshots() {
     try(var f = new Fixture()) {
       when(f.server.getVersion()).thenReturn("26.2-DEV-3893397 (MC: 26.2)");

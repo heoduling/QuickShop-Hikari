@@ -106,7 +106,7 @@ public class ShopListPage {
     final BrowseSortMode sortMode = (BrowseSortMode)viewer.dataOrDefault(BROWSE_SORT, BrowseSortMode.PRICE_ASC);
     final BrowseFilterMode filterMode = (BrowseFilterMode)viewer.dataOrDefault(BROWSE_FILTER, BrowseFilterMode.ALL);
     final boolean stockOnly = (Boolean)viewer.dataOrDefault(BROWSE_STOCK_ONLY, false);
-    final int page = (Integer)viewer.dataOrDefault(SHOP_LIST_PAGE, 1);
+    final int requestedPage = (Integer)viewer.dataOrDefault(SHOP_LIST_PAGE, 1);
 
     @SuppressWarnings("unchecked")
     final List<Shop> allShops = (ArrayList<Shop>)shopsData.get();
@@ -119,13 +119,8 @@ public class ShopListPage {
     // Calculate average price for comparison indicators
     final double avgPrice = (sortedShops.isEmpty())? 0 : CommonUtil.avg(sortedShops.stream().map(Shop::getPrice).toList());
 
-    // Calculate pagination (same pattern as MainPage)
-    final int offset = 9;
-    final int items = (menuRows - 2) * offset;
-    final int start = ((page - 1) * offset);
-    final int maxPages = (sortedShops.size() / items) + (((sortedShops.size() % items) > 0)? 1 : 0);
-    final int prev = (page <= 1)? maxPages : page - 1;
-    final int next = (page >= maxPages)? 1 : page + 1;
+    final BrowsePagination page = BrowsePagination.of(sortedShops.size(), requestedPage, menuRows, listStartSlot);
+    if(requestedPage != page.number()) viewer.addData(SHOP_LIST_PAGE, page.number());
 
     // Set up border rows
     final String borderMaterial = borderConfig != null? borderConfig.getMaterial() : "GRAY_STAINED_GLASS_PANE";
@@ -222,23 +217,23 @@ public class ShopListPage {
     final String pageInfoMaterial = pageInfoConfig != null? pageInfoConfig.getMaterial() : "BOOK";
     final int pageInfoSlot = pageInfoConfig != null? pageInfoConfig.getSlot() : 49;
 
-    if(maxPages > 1) {
+    if(page.pages() > 1) {
       menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(prevMaterial, 1)
                                                .customName(getConfigDisplay(id, prevPageConfig, "<white><< Previous Page</white>")))
                                .withSlot(prevSlot)
-                               .withActions(new DataAction(SHOP_LIST_PAGE, prev), new SwitchPageAction(menuName, 2))
+                               .withActions(new DataAction(SHOP_LIST_PAGE, page.previous()), new SwitchPageAction(menuName, 2))
                                .build());
 
       menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(nextMaterial, 1)
                                                .customName(getConfigDisplay(id, nextPageConfig, "<white>Next Page >></white>")))
                                .withSlot(nextSlot)
-                               .withActions(new DataAction(SHOP_LIST_PAGE, next), new SwitchPageAction(menuName, 2))
+                               .withActions(new DataAction(SHOP_LIST_PAGE, page.next()), new SwitchPageAction(menuName, 2))
                                .build());
     }
 
     // Page info
     menuPage.addIcon(new IconBuilder(QuickShop.getInstance().stack().of(pageInfoMaterial, 1)
-                                             .customName(getConfigDisplay(id, pageInfoConfig, "<yellow>Page {0}/{1}</yellow>", page, Math.max(1, maxPages))))
+                                             .customName(getConfigDisplay(id, pageInfoConfig, "<yellow>Page {0}/{1}</yellow>", page.number(), page.pages())))
                              .withSlot(pageInfoSlot)
                              .build());
 
@@ -246,13 +241,8 @@ public class ShopListPage {
     final boolean canTeleport = QuickShop.getInstance().perm().hasPermission(player, "quickshop.browse.teleport");
 
     // === Shop Grid ===
-    int i = 0;
-    for(final Shop shop : sortedShops) {
-      if(i < start) {
-        i++;
-        continue;
-      }
-      if(i >= (start + items)) break;
+    for(int i = page.start(); i < page.end(); i++) {
+      final Shop shop = sortedShops.get(i);
 
       final GuiConfig.IconConfig listConfig = (menuConfig != null)? menuConfig.getIcon("shop-list") : null;
 
@@ -273,7 +263,7 @@ public class ShopListPage {
       final Location teleportTarget = shop.bukkitLocation().clone().add(0.5, 1, 0.5);
 
       final IconBuilder iconBuilder = new IconBuilder(stack)
-              .withSlot(listStartSlot + (i - start));
+              .withSlot(page.firstSlot() + (i - page.start()));
 
       // Only add teleport action if player has permission
       if(canTeleport) {
@@ -300,8 +290,6 @@ public class ShopListPage {
       }
 
       menuPage.addIcon(iconBuilder.build());
-
-      i++;
     }
   }
 

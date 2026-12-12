@@ -33,8 +33,29 @@ public class ShopItemMatchEvent extends AbstractQSEvent {
   protected final ItemStack comparison;
   protected boolean matches = false;
 
+  private final boolean copyOnRead;
+  private ItemStack originalCopy;
+  private ItemStack comparisonCopy;
+
   public ShopItemMatchEvent(@Nullable final ItemStack original, @Nullable final ItemStack comparison) {
 
+    this(original, comparison, false);
+  }
+
+  /**
+   * Internal grouping path. Both inputs must be private, stable snapshots, even if a
+   * listener keeps the event after dispatch. Never pass live shop or inventory items.
+   */
+  @org.jetbrains.annotations.ApiStatus.Internal
+  public static ShopItemMatchEvent fromSnapshots(final ItemStack original, final ItemStack comparison) {
+
+    return new ShopItemMatchEvent(original, comparison, true);
+  }
+
+  private ShopItemMatchEvent(@Nullable final ItemStack original, @Nullable final ItemStack comparison,
+                             final boolean copyOnRead) {
+
+    this.copyOnRead = copyOnRead;
     this.original = original;
     this.comparison = comparison;
   }
@@ -51,11 +72,19 @@ public class ShopItemMatchEvent extends AbstractQSEvent {
 
   public ItemStack comparison() {
 
-    return comparison;
+    if(!copyOnRead) return comparison;
+    synchronized(this) {
+      if(comparisonCopy == null) comparisonCopy = comparison.clone();
+      return comparisonCopy;
+    }
   }
 
   public ItemStack original() {
 
-    return original;
+    if(!copyOnRead) return original;
+    synchronized(this) {
+      if(originalCopy == null) originalCopy = original.clone();
+      return originalCopy;
+    }
   }
 }
