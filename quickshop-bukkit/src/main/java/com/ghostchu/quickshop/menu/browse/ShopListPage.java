@@ -63,6 +63,8 @@ import static com.ghostchu.quickshop.menu.shared.QuickShopPage.getConfigLore;
  */
 public class ShopListPage {
 
+  private static final String TELEPORT_PERMISSION = "quickshop.browse.teleport";
+
   private final String menuName;
   private final int menuRows;
 
@@ -238,7 +240,7 @@ public class ShopListPage {
                              .build());
 
     // Check if player has teleport permission
-    final boolean canTeleport = QuickShop.getInstance().perm().hasPermission(player, "quickshop.browse.teleport");
+    final boolean canTeleport = QuickShop.getInstance().perm().hasPermission(player, TELEPORT_PERMISSION);
 
     // === Shop Grid ===
     for(int i = page.start(); i < page.end(); i++) {
@@ -273,7 +275,8 @@ public class ShopListPage {
 
         iconBuilder.withActions(new RunnableAction((click)->{
           final Player p = Bukkit.getPlayer(click.player().identifier());
-          if(p != null) {
+          // An open menu can outlive the permission used to draw it.
+          if(p != null && p.isOnline() && QuickShop.getInstance().perm().hasPermission(p, TELEPORT_PERMISSION)) {
             p.closeInventory();
             // Teleport player to sign location, facing the shop
             final Location teleportLoc = finalTeleportTarget.clone();
