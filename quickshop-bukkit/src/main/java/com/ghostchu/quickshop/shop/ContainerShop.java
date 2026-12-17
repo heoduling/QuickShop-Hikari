@@ -122,11 +122,11 @@ public class ContainerShop implements Shop<Double, Location>, Reloadable {
   private final Map<UUID, String> playerGroup;
   private final boolean isDeleted = false;
   private long shopId;
-  private QUser owner;
+  private volatile QUser owner;
   private double price;
   private IShopType shopType;
   private ShopState shopState;
-  private boolean unlimited;
+  private volatile boolean unlimited;
   @NotNull
   private ItemStack item;
   private String itemSerialize;

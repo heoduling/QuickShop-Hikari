@@ -106,6 +106,7 @@ public class SubCommand_TransferAll implements CommandHandler<Player> {
         plugin.text().of(sender, "no-permission").send();
         return;
       }
+      final QUser actor = QUserImpl.createFullFilled(sender);
       Util.asyncThreadRun(()->{
         final QUser fromQUser = QUserImpl.createSync(QuickShop.getInstance().getPlayerFinder(), parser.getArgs().getFirst());
         final QUser targetQUser = QUserImpl.createSync(QuickShop.getInstance().getPlayerFinder(), parser.getArgs().get(1));
@@ -124,9 +125,15 @@ public class SubCommand_TransferAll implements CommandHandler<Player> {
 
         final List<Shop> shopList = plugin.getShopManager().getAllShops(fromQUser).stream().filter(shop -> !plugin.getConfig().getBoolean("shop.disable-buy-transfer", false) || !shop.shopType().isBuying()).toList();
         final ShopUtil.PendingTransferTask task = new ShopUtil.PendingTransferTask(fromQUser, targetQUser, shopList);
-        Util.mainThreadRun(()->{
-          task.commit(false);
-          plugin.text().of(sender, "command.transfer-success-other", shopList.size(), parser.getArgs().getFirst(), parser.getArgs().get(1)).send();
+        task.commitAsync().thenAccept(result->{
+          if(!result.successful()) {
+            result.notifyFailure(actor);
+            return;
+          }
+          result.recipients().stream().collect(java.util.stream.Collectors.groupingBy(
+              java.util.function.Function.identity(), java.util.stream.Collectors.counting()))
+              .forEach((recipient, count)->plugin.text().of(actor, "command.transfer-success-other",
+                  count, parser.getArgs().getFirst(), recipient.getDisplay()).send());
         });
       });
 

@@ -21,7 +21,7 @@ package com.ghostchu.quickshop.util;
 import com.ghostchu.quickshop.QuickShop;
 import com.ghostchu.quickshop.api.economy.EconomyProvider;
 import com.ghostchu.quickshop.api.event.Phase;
-import com.ghostchu.quickshop.api.event.settings.type.ShopOwnerEvent;
+import com.ghostchu.quickshop.shop.ShopTransfer;
 import com.ghostchu.quickshop.api.event.settings.type.ShopPriceEvent;
 import com.ghostchu.quickshop.api.inventory.InventoryWrapper;
 import com.ghostchu.quickshop.api.obj.QUser;
@@ -576,12 +576,14 @@ public class ShopUtil {
     private final QUser from;
     private final QUser to;
     private final List<Shop> shops;
+    private final List<QUser> owners;
 
     public PendingTransferTask(final QUser from, final QUser to, final List<Shop> shops) {
 
       this.from = from;
       this.to = to;
-      this.shops = shops;
+      this.shops = List.copyOf(shops);
+      this.owners = this.shops.stream().map(Shop::getOwner).toList();
     }
 
     public void cancel(final boolean sendMessage) {
@@ -594,32 +596,25 @@ public class ShopUtil {
 
     public void commit(final boolean sendMessage) {
 
-      for(final Shop shop : shops) {
-        QuickShop.folia().getScheduler().runAtLocation(shop.bukkitLocation(), task -> {
-        ShopOwnerEvent event = new ShopOwnerEvent(Phase.PRE, shop, shop.getOwner(), to);
-        event.callEvent();
-
-        event = event.clone(Phase.MAIN);
-        if(event.callCancellableEvent()) {
+      final QuickShop plugin = QuickShop.getInstance();
+      commitAsync().thenAccept(result->{
+        if(!sendMessage) return;
+        if(!result.successful()) {
+          result.notifyFailure(from);
+          if(!from.equals(to)) result.notifyFailure(to);
           return;
         }
-        shop.setOwner(event.updated());
-
-        if (QuickShop.getInstance().getConfig().getBoolean("shop.remove-perms-on-transfer", true)) {
-          shop.resetPermissions();
+        for(final QUser recipient : result.recipients().stream().distinct().toList()) {
+          plugin.text().of(from, "transfer-accepted-fromside", recipient).send();
+          plugin.text().of(recipient, "transfer-accepted-toside", from).send();
         }
+      });
+    }
 
-        event = event.clone(Phase.POST);
-        event.callEvent();
-
-
-        if(sendMessage) {
-          QuickShop.getInstance().text().of(from, "transfer-accepted-fromside", event.updated()).send();
-          QuickShop.getInstance().text().of(event.updated(), "transfer-accepted-toside", from).send();
-        }
-        }
-        );
-      }
+    public java.util.concurrent.CompletableFuture<ShopTransfer.Result> commitAsync() {
+      final QuickShop plugin = QuickShop.getInstance();
+      return new ShopTransfer(plugin, plugin.getConfig().getBoolean("shop.remove-perms-on-transfer", true))
+          .execute(shops, owners, to);
     }
 
     public QUser getFrom() {

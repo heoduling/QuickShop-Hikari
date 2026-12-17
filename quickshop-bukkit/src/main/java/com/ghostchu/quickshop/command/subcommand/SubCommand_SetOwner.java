@@ -3,12 +3,11 @@ package com.ghostchu.quickshop.command.subcommand;
 import com.ghostchu.quickshop.QuickShop;
 import com.ghostchu.quickshop.api.command.CommandHandler;
 import com.ghostchu.quickshop.api.command.CommandParser;
-import com.ghostchu.quickshop.api.event.Phase;
-import com.ghostchu.quickshop.api.event.settings.type.ShopOwnerEvent;
+import com.ghostchu.quickshop.api.obj.QUser;
+import com.ghostchu.quickshop.shop.ShopTransfer;
 import com.ghostchu.quickshop.api.shop.Shop;
 import com.ghostchu.quickshop.api.shop.permission.BuiltInShopPermission;
 import com.ghostchu.quickshop.obj.QUserImpl;
-import com.ghostchu.quickshop.util.Util;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
@@ -45,6 +44,8 @@ public class SubCommand_SetOwner implements CommandHandler<Player> {
       plugin.text().of(sender, "no-permission").send();
       return;
     }
+    final QUser actor = QUserImpl.createFullFilled(sender);
+    final QUser previous = shop.getOwner();
     QUserImpl.createAsync(plugin.getPlayerFinder(), parser.getArgs().getFirst())
             .thenAccept(newShopOwner->{
               if(newShopOwner == null) {
@@ -52,23 +53,14 @@ public class SubCommand_SetOwner implements CommandHandler<Player> {
                 return;
               }
 
-              ShopOwnerEvent event = new ShopOwnerEvent(Phase.PRE, shop, shop.getOwner(), newShopOwner);
-              event.callEvent();
-
-              final ShopOwnerEvent main = event.clone(Phase.MAIN);
-              if(main.callCancellableEvent()) {
-                return;
-              }
-
-              Util.mainThreadRun(()->{
-                shop.setOwner(main.updated());
-
-                plugin.text().of(sender, "command.new-owner", main.updated().getDisplay()).send();
-              });
-
-              event = main.clone(Phase.POST);
-              event.callEvent();
-
+              new ShopTransfer(plugin, false).execute(List.of(shop), List.of(previous), newShopOwner)
+                  .thenAccept(result->{
+                    if(result.successful()) {
+                      plugin.text().of(actor, "command.new-owner", result.recipients().getFirst().getDisplay()).send();
+                    } else {
+                      result.notifyFailure(actor);
+                    }
+                  });
             })
             .exceptionally(throwable->{
               plugin.text().of(sender, "internal-error", throwable.getMessage()).send();

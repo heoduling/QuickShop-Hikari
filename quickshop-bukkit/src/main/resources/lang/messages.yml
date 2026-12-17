@@ -956,6 +956,7 @@ transfer-rejected-toside: <red>You rejected <aqua>{0}</aqua>'s Shop Transfer-req
 transfer-no-pending-operation: <red>You don't have any pending Transfer-requests.
 transfer-no-self: <red>You can't transfer your shops to yourself.
 transfer-no-buy: <red>You can't transfer shops that are buy shops.
+transfer-limit: '<red>Transfer declined. {0} has {1} shop slots available and this transfer requires {2}.</red>'
 transfer-failed-some: <red>Failed to transfer some of the shops as they're not eligible.
 benefit-overflow: <red>The sum of all benefits cannot be greater than or equal to
   100%.

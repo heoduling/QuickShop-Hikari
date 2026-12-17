@@ -787,6 +787,7 @@ transfer-rejected-toside: <red>您拒绝了 <aqua>{0}</aqua> 的商店转移请�
 transfer-no-pending-operation: <red>您没有待处理的商店转移请求。
 transfer-no-self: <red>您不能将商店转移给自己
 transfer-no-buy: <red>您不能转让收购商店
+transfer-limit: '<red>转让失败。{0} 还可接收 {1} 家商店，本次需要 {2} 个名额。</red>'
 transfer-failed-some: <red>无法转移某些商店，因为它们不符合条件。
 benefit-overflow: <red>所有利益的总和不能大于或等于100%
 benefit-exists: <red>目标玩家已经在此商店的利益分配列表中。

@@ -97,6 +97,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -140,7 +141,12 @@ public class SimpleShopManager extends AbstractShopManager implements ShopManage
   private QUser cacheTaxAccount;
   private QUser cacheUnlimitedShopAccount;
   private SimplePriceLimiter priceLimiter;
-  private boolean useOldCanBuildAlgorithm;
+  final ShopQuota quota = new ShopQuota(this::getAllShops);
+  private volatile boolean useOldCanBuildAlgorithm;
+
+  boolean countsUnlimited() {
+    return useOldCanBuildAlgorithm;
+  }
   private boolean autoSign;
   private int maximumDigitsLimit;
   private boolean allowNoSpaceForSign;
@@ -752,6 +758,7 @@ public class SimpleShopManager extends AbstractShopManager implements ShopManage
     this.shops.clear();
     shopCache.invalidateAll(null);
     this.allShops.clear();
+    quota.clear();
   }
 
   /**
@@ -880,48 +887,60 @@ public class SimpleShopManager extends AbstractShopManager implements ShopManage
           plugin.text().of(p, "plugin-cancelled", event.getCancelReason()).send();
           return;
         }
-        // Handle create cost
-        // This must be called after the event has been called.
-        // Else, if the event is cancelled, they won't get their
-        // money back.
-        double createCost = shopCreateCost;
-        if(plugin.perm().hasPermission(p, "quickshop.bypasscreatefee")) {
-          createCost = 0;
-        }
-        if(createCost > 0) {
-          final QSEconomyTransaction economyTransaction = QSEconomyTransaction.builder().taxer(cacheTaxAccount).from(QUserImpl.createFullFilled(p)).to(null).amount(BigDecimal.valueOf(createCost)).currency(plugin.getCurrency()).world(shop.bukkitLocation().getWorld().getName()).build();
-          if(!economyTransaction.completable()) {
-            plugin.text().of(p, "you-cant-afford-a-new-shop", format(createCost, shop)).send();
+        // Recheck after cancellable hooks and before charging. registerShop publishes
+        // synchronously, so subsequent database cleanup needs no outstanding reservation.
+        final QUser owner = shop.getOwner();
+        if(!p.getUniqueId().equals(owner.getUniqueId())) return;
+        final boolean limited = plugin.getRankLimiter().isLimit() && (useOldCanBuildAlgorithm || !shop.isUnlimited());
+        final int limit = limited? plugin.getRankLimiter().getShopLimit(owner) : Integer.MAX_VALUE;
+        try(final ShopQuota.Reservation slot = limited
+            ? quota.reserve(owner, Set.of(shop.getRuntimeRandomUniqueId()), limit, useOldCanBuildAlgorithm) : null) {
+          if(slot != null && !slot.accepted()) {
+            plugin.text().of(p, "reached-maximum-can-create", slot.used(), limit).send();
             return;
           }
-          if(!economyTransaction.safeCommit()) {
-            plugin.text().of(p, "economy-transaction-failed", economyTransaction.lastError()).send();
-            plugin.logger().error("EconomyTransaction Failed, last error:{} ", economyTransaction.lastError());
-            plugin.logger().error("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.");
-            return;
+          // Handle create cost
+          // This must be called after the event has been called.
+          // Else, if the event is cancelled, they won't get their
+          // money back.
+          double createCost = shopCreateCost;
+          if(plugin.perm().hasPermission(p, "quickshop.bypasscreatefee")) {
+            createCost = 0;
           }
-        }
+          if(createCost > 0) {
+            final QSEconomyTransaction economyTransaction = QSEconomyTransaction.builder().taxer(cacheTaxAccount).from(QUserImpl.createFullFilled(p)).to(null).amount(BigDecimal.valueOf(createCost)).currency(plugin.getCurrency()).world(shop.bukkitLocation().getWorld().getName()).build();
+            if(!economyTransaction.completable()) {
+              plugin.text().of(p, "you-cant-afford-a-new-shop", format(createCost, shop)).send();
+              return;
+            }
+            if(!economyTransaction.safeCommit()) {
+              plugin.text().of(p, "economy-transaction-failed", economyTransaction.lastError()).send();
+              plugin.logger().error("EconomyTransaction Failed, last error:{} ", economyTransaction.lastError());
+              plugin.logger().error("Tips: If you see any economy plugin name appears above, please don't ask QuickShop support. Contact with developer of economy plugin. QuickShop didn't process the transaction, we only receive the transaction result from your economy plugin.");
+              return;
+            }
+          }
 
-        // The shop about successfully created
-        if(!useShopLock) {
-          plugin.text().of(p, "shops-arent-locked").send();
-        }
+          // The shop about successfully created
+          if(!useShopLock) {
+            plugin.text().of(p, "shops-arent-locked").send();
+          }
 
-        // Shop info sign check
-        if(signBlock != null && autoSign) {
-          if(signBlock.getType().isAir() || signBlock.getType() == Material.WATER) {
-            final BlockState signState = this.makeShopSign(shop.bukkitLocation().getBlock(), signBlock, null);
-            if(signState instanceof Sign puttedSign) {
-              try {
+          // Shop info sign check
+          if(signBlock != null && autoSign) {
+            if(signBlock.getType().isAir() || signBlock.getType() == Material.WATER) {
+              final BlockState signState = this.makeShopSign(shop.bukkitLocation().getBlock(), signBlock, null);
+              if(signState instanceof Sign puttedSign) {
+                try {
 
-                shop.claimShopSign(puttedSign);
-              } catch(final Throwable ignored) {
+                  shop.claimShopSign(puttedSign);
+                } catch(final Throwable ignored) {
+                }
               }
             }
           }
+          registerShop(shop, true);
         }
-        addShopToLookupTable(shop);
-        registerShop(shop, true);
         loadShop(shop);
 
         //set PDC on shop block
@@ -957,16 +976,7 @@ public class SimpleShopManager extends AbstractShopManager implements ShopManage
 
     Util.ensureThread(false);
     if(plugin.getRankLimiter().isLimit()) {
-      int owned = 0;
-      if(useOldCanBuildAlgorithm) {
-        owned = getAllShops(p).size();
-      } else {
-        for(final Shop shop : getAllShops(p)) {
-          if(!shop.isUnlimited()) {
-            owned++;
-          }
-        }
-      }
+      final int owned = quota.used(p, useOldCanBuildAlgorithm);
       final int max = plugin.getRankLimiter().getShopLimit(p);
       final boolean limitReached = owned >= max;
       Log.debug("CanBuildShop check for " + p.getDisplay() + " owned: " + owned + "; max: " + max);
